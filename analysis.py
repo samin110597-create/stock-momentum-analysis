@@ -23,7 +23,7 @@ print("Q-State archive" if args.archive else "Historical CSV", symbol, "through"
 if args.market_context:
     from market_context import report
     try:
-        print("Separate quote and options check", report([symbol], "./context"))
+        print("Separate quote and options check", report([symbol], "./context", {symbol: momentum(df)["momentum"]} if len(df)>=50 else None, scale=1))
     except (OSError, ValueError) as exc:
         print("Optional price comparison unavailable", exc)
 
@@ -35,33 +35,8 @@ print(df.head())
 print("\nDescriptive Statistics:")
 print(df.describe())
 
-# Step 8: Calculate daily returns (percentage change from previous day)
-df['Daily Return'] = df['Close'].pct_change()
-
-# Step 9: Calculate MACD (Moving Average Convergence Divergence) and Signal Line
-short_ema = df['Close'].ewm(span=12, adjust=False).mean()
-long_ema = df['Close'].ewm(span=26, adjust=False).mean()
-df['MACD'] = short_ema - long_ema
-df['Signal Line'] = df['MACD'].ewm(span=9, adjust=False).mean()
-
-# Step 10: Calculate Bollinger Bands (upper and lower bands for volatility)
-rolling_mean = df['Close'].rolling(window=20).mean()
-rolling_std = df['Close'].rolling(window=20).std()
-df['Upper Band'] = rolling_mean + (rolling_std * 2)
-df['Lower Band'] = rolling_mean - (rolling_std * 2)
-
-# Step 11: Calculate RSI (Relative Strength Index)
-delta = df['Close'].diff(1)
-gain = delta.where(delta > 0, 0)
-loss = -delta.where(delta < 0, 0)
-avg_gain = gain.rolling(window=14).mean()
-avg_loss = loss.rolling(window=14).mean()
-rs = avg_gain / avg_loss
-df['RSI'] = 100 - (100 / (1 + rs))
-
-# Step 12: Calculate Exponential Moving Average (EMA) for 50 and 200 periods
-df['50-day EMA'] = df['Close'].ewm(span=50, adjust=False).mean()
-df['200-day EMA'] = df['Close'].ewm(span=200, adjust=False).mean()
+from momentum_model import indicators, momentum
+df = indicators(df)
 
 # Step 13: Portfolio Analysis (Sharpe Ratio)
 returns = df['Daily Return'].mean() * 252  # Annualized return
