@@ -5,24 +5,27 @@ import seaborn as sns
 from statsmodels.tsa.arima.model import ARIMA
 import plotly.express as px
 
-# Step 1: Load the dataset
-df = pd.read_csv('Data.csv')  # Replace with your actual CSV file path
+from history_input import select_series, saved_daily
+import argparse
 
-# Step 2: Convert 'Date' column to datetime format and handle any errors in conversion
-df['Date'] = pd.to_datetime(df['Date'], errors='coerce')
-
-# Step 3: Remove rows with invalid or missing 'Date' values
-df = df.dropna(subset=['Date'])
-
-# Step 4: Set 'Date' as the index and ensure there are no duplicate dates
-df.set_index('Date', inplace=True)
-df = df[~df.index.duplicated(keep='last')]
-
-# Step 5: Sort the DataFrame by Date (ascending order)
-df.sort_index(inplace=True)
-
-# Step 6: Forward fill missing values in the dataset (e.g., for missing stock prices)
-df.fillna(method='ffill', inplace=True)
+parser = argparse.ArgumentParser(description="Single-ticker historical momentum analysis")
+parser.add_argument("--symbol", help="Select one ticker from the CSV, or specify the archive ticker")
+parser.add_argument("--csv", default="Data.csv", help="Input CSV path")
+parser.add_argument("--archive", action="store_true", help="Use Q-State saved daily history for --symbol")
+parser.add_argument("--market-context", action="store_true", help="Save an independent price and gamma report")
+args = parser.parse_args()
+if args.archive and not args.symbol:
+    parser.error("--archive requires --symbol")
+raw = saved_daily(args.symbol) if args.archive else pd.read_csv(args.csv)
+df = select_series(raw, args.symbol)
+symbol = str(df["Symbol"].iloc[0])
+print("Q-State archive" if args.archive else "Historical CSV", symbol, "through", df.index.max().date())
+if args.market_context:
+    from market_context import report
+    try:
+        print("Separate quote and options check", report([symbol], "./context"))
+    except (OSError, ValueError) as exc:
+        print("Optional price comparison unavailable", exc)
 
 # Data Overview
 print("Data Overview:")
@@ -87,7 +90,7 @@ for i in range(num_simulations):
 # Step 16: Visualize Monte Carlo Simulation results
 plt.figure(figsize=(14, 7))
 plt.plot(simulated_prices.T, color='blue', alpha=0.1)
-plt.title("Monte Carlo Simulation of Stock Prices")
+plt.title("Illustrative simulated paths using historical returns")
 plt.xlabel("Days")
 plt.ylabel("Stock Price ($)")
 plt.show()
@@ -98,8 +101,8 @@ df['30-day MA'] = df['Close'].rolling(window=30).mean()
 
 # Generate buy/sell signals based on the crossover strategy
 df['Signal'] = 0
-df['Signal'][df['7-day MA'] > df['30-day MA']] = 1  # Buy signal: 7-day MA crosses above 30-day MA
-df['Signal'][df['7-day MA'] < df['30-day MA']] = -1  # Sell signal: 7-day MA crosses below 30-day MA
+df.loc[df['7-day MA'] > df['30-day MA'], 'Signal'] = 1  # Buy signal: 7-day MA crosses above 30-day MA
+df.loc[df['7-day MA'] < df['30-day MA'], 'Signal'] = -1  # Sell signal: 7-day MA crosses below 30-day MA
 
 # Calculate strategy returns
 df['Strategy Return'] = df['Daily Return'] * df['Signal'].shift(1)  # Lagging signal by 1 day for correct backtest
